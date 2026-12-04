@@ -260,6 +260,7 @@ import {
   TransientOAuthRefreshError,
   TerminalOAuthRefreshError
 } from '../pro_pack/oauth_resilient_refresh_guard.ts';
+import { ProtocolEraNegotiationGuard } from '../pro_pack/protocol_era_negotiation_guard.ts';
 
 let passed = 0;
 let failed = 0;
@@ -5932,6 +5933,199 @@ async function runProPackTestSuite() {
       body: 'grant_type=refresh_token&refresh_token=rt_123'
     });
     assert.strictEqual(refreshIntercepted, true);
+  });
+
+
+  console.log('\n[Module: Protocol Era Negotiation Guard & Notification Isolation Sentinel]');
+
+  await test('initializes in UNNEGOTIATED era state', () => {
+    const guard = new ProtocolEraNegotiationGuard();
+    assert.strictEqual(guard.getCurrentEra(), 'UNNEGOTIATED');
+    assert.strictEqual(guard.isModern(), false);
+    assert.strictEqual(guard.isLegacy(), false);
+  });
+
+  await test('server/discover with _meta pins connection to MODERN_2026_07_28 era', () => {
+    let pinnedEra: string | null = null;
+    const guard = new ProtocolEraNegotiationGuard({
+      onEraPinned: (era: string) => { pinnedEra = era; }
+    });
+
+    const discoverMsg: any = {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'server/discover',
+      params: {
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/clientInfo': { name: 'agent-client', version: '1.0' },
+          'io.modelcontextprotocol/clientCapabilities': {}
+        }
+      }
+    };
+
+    const res = guard.processInboundMessage(discoverMsg);
+    assert.strictEqual(res.era, 'MODERN_2026_07_28');
+    assert.strictEqual(guard.isModern(), true);
+    assert.strictEqual(pinnedEra, 'MODERN_2026_07_28');
+  });
+
+  await test('notifications without _meta do not degrade modern era to legacy (resolves typescript-sdk #3236)', () => {
+    const guard = new ProtocolEraNegotiationGuard();
+
+    // Step 1: Pin to modern
+    guard.processInboundMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'server/discover',
+      params: {
+        _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' }
+      }
+    });
+    assert.strictEqual(guard.isModern(), true);
+
+    // Step 2: Un-enveloped notification arrives (no _meta, no id)
+    const cancelNotification: any = {
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: 1 }
+    };
+
+    const res = guard.processInboundMessage(cancelNotification);
+    assert.strictEqual(res.messageType, 'NOTIFICATION');
+    assert.strictEqual(res.isEraDegraded, false);
+    assert.strictEqual(guard.getCurrentEra(), 'MODERN_2026_07_28'); // Era preserved!
+    assert.strictEqual(guard.isModern(), true);
+  });
+
+  await test('notifications/cancelled arriving without _meta during pending discover leaves era intact', () => {
+    let neutralizedCount = 0;
+    const guard = new ProtocolEraNegotiationGuard({
+      onNotificationNeutralized: () => { neutralizedCount++; }
+    });
+
+    // Client sends cancellation notification before handshake settles
+    const cancelNotification: any = {
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: 99 }
+    };
+
+    const notifRes = guard.processInboundMessage(cancelNotification);
+    assert.strictEqual(notifRes.era, 'UNNEGOTIATED');
+    assert.strictEqual(guard.getCurrentEra(), 'UNNEGOTIATED');
+    assert.strictEqual(neutralizedCount, 1);
+
+    // Subsequent server/discover still successfully promotes to MODERN
+    const discoverRes = guard.processInboundMessage({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'server/discover',
+      params: {
+        _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' }
+      }
+    });
+    assert.strictEqual(discoverRes.era, 'MODERN_2026_07_28');
+    assert.strictEqual(guard.isModern(), true);
+  });
+
+  await test('legacy initialize request cleanly pins connection to LEGACY_2025_11_25 era', () => {
+    let pinnedEra: string | null = null;
+    const guard = new ProtocolEraNegotiationGuard({
+      onEraPinned: (era: string) => { pinnedEra = era; }
+    });
+
+    const initMsg: any = {
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2024-11-05',
+        capabilities: {}
+      }
+    };
+
+    const res = guard.processInboundMessage(initMsg);
+    assert.strictEqual(res.era, 'LEGACY_2025_11_25');
+    assert.strictEqual(guard.isLegacy(), true);
+    assert.strictEqual(pinnedEra, 'LEGACY_2025_11_25');
+  });
+
+  await test('formatOutgoingResponse includes resultType: complete in modern era and excludes in legacy', () => {
+    // 1. Modern Guard
+    const modernGuard = new ProtocolEraNegotiationGuard();
+    modernGuard.processInboundMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'server/discover',
+      params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } }
+    });
+
+    const modernResp = modernGuard.formatOutgoingResponse(1, { tools: [] });
+    assert.strictEqual((modernResp.result as any).resultType, 'complete');
+    assert.deepStrictEqual((modernResp.result as any).tools, []);
+
+    // 2. Legacy Guard
+    const legacyGuard = new ProtocolEraNegotiationGuard();
+    legacyGuard.processInboundMessage({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'initialize',
+      params: {}
+    });
+
+    const legacyResp = legacyGuard.formatOutgoingResponse(2, { tools: [] });
+    assert.strictEqual((legacyResp.result as any).resultType, undefined);
+    assert.deepStrictEqual((legacyResp.result as any).tools, []);
+  });
+
+  await test('interim notifications trigger onNotificationNeutralized without altering currentEra', () => {
+    const neutralized: string[] = [];
+    const guard = new ProtocolEraNegotiationGuard({
+      onNotificationNeutralized: (m: string) => neutralized.push(m)
+    });
+
+    guard.processInboundMessage({ jsonrpc: '2.0', method: 'notifications/progress', params: {} });
+    guard.processInboundMessage({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} });
+    guard.processInboundMessage({ jsonrpc: '2.0', method: '$/custom_event', params: {} });
+
+    assert.strictEqual(neutralized.length, 3);
+    assert.deepStrictEqual(neutralized, ['notifications/progress', 'notifications/initialized', '$/custom_event']);
+    assert.strictEqual(guard.getCurrentEra(), 'UNNEGOTIATED');
+  });
+
+  await test('createTransportInterceptor parses JSON-RPC lines and safely guards protocol state', () => {
+    const guard = new ProtocolEraNegotiationGuard();
+    const interceptor = guard.createTransportInterceptor();
+
+    // Line 1: Modern discover
+    const l1 = interceptor(JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'server/discover',
+      params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } }
+    }));
+    assert.strictEqual(l1.shouldForward, true);
+    assert.strictEqual(guard.isModern(), true);
+
+    // Line 2: Cancel notification without meta
+    const l2 = interceptor(JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: 1 }
+    }));
+    assert.strictEqual(l2.shouldForward, true);
+    assert.strictEqual(guard.isModern(), true); // Still modern!
+
+    // Line 3: Tools list request remains modern
+    const l3 = interceptor(JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/list',
+      params: {}
+    }));
+    assert.strictEqual(l3.shouldForward, true);
+    assert.strictEqual(guard.isModern(), true);
   });
 
   // Summary
