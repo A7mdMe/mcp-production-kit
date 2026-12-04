@@ -13,7 +13,7 @@
 
 
 > 🛡️ **Looking for production security best practices?**  
-> Check out the **[Production MCP Server Hardening & Security Checklist](MCP_PRODUCTION_HARDENING_CHECKLIST.md)** covering 45 architectural vulnerabilities, protocol edge cases, and reliability failure modes discovered in production MCP deployments.
+> Check out the **[Production MCP Server Hardening & Security Checklist](MCP_PRODUCTION_HARDENING_CHECKLIST.md)** covering 46 architectural vulnerabilities, protocol edge cases, and reliability failure modes discovered in production MCP deployments.
 
 ## Free Core vs. Pro Pack Comparison
 
@@ -38,6 +38,7 @@
 | **Stdio Lifecycle & Epoch Fence** | - | **Monotonic epoch fence, eliminates Connection closed races & reaps orphans** |
 | **Client Session Invariants** | - | **Fail-closed discovery on closed client, prevents hallucinated empty tools** |
 | **Subscription Router Guard** | - | **Zero-slot graceful completion for unadvertised filters, prevents DoS** |
+| **Protocol Era Negotiation Guard** | - | **Notification era neutrality, cancellation isolation & resultType preserver (#3236)** |
 | **Resilient OAuth Refresh Guard** | - | **Transient error discrimination (5xx/429), single-flight coalescing & backoff (#3238)** |
 | **Domain Scalar Serialization Guard** | - | **Lossless URL normalization, canonical object envelopes & format schemas (#3886)** |
 | **Stream Slot Reservation Guard** | - | **Synchronous atomic slot reservation, two-phase stream states & TOCTOU 409 defense (#3891)** |
