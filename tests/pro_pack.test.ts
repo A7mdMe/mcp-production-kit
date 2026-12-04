@@ -261,6 +261,10 @@ import {
   TerminalOAuthRefreshError
 } from '../pro_pack/oauth_resilient_refresh_guard.ts';
 import { ProtocolEraNegotiationGuard } from '../pro_pack/protocol_era_negotiation_guard.ts';
+import {
+  OAuthAuthorizationUrlGuard,
+  OAuthAuthorizationUrlError
+} from '../pro_pack/oauth_authorization_url_guard.ts';
 
 let passed = 0;
 let failed = 0;
@@ -6126,6 +6130,129 @@ async function runProPackTestSuite() {
     }));
     assert.strictEqual(l3.shouldForward, true);
     assert.strictEqual(guard.isModern(), true);
+  });
+
+
+  console.log('\n[Module: OAuth Authorization URL & RFC 6749 §3.1 Parameter Deduplication Guard]');
+
+  await test('buildAuthorizationUrl deduplicates prompt=consent when Brex/Okta authorization_endpoint already advertises ?prompt=consent (resolves #3274)', () => {
+    const built = OAuthAuthorizationUrlGuard.buildAuthorizationUrl({
+      authorizationEndpoint: 'https://accounts-api.brex.com/oauth2/default/v1/authorize?prompt=consent',
+      clientId: 'mcp-client-123',
+      redirectUri: 'http://127.0.0.1:4321/callback',
+      codeChallenge: 'abc_challenge_xyz',
+      scopes: ['openid', 'profile', 'offline_access'],
+      state: 'state_999'
+    });
+
+    const allPrompts = built.url.searchParams.getAll('prompt');
+    assert.strictEqual(allPrompts.length, 1);
+    assert.strictEqual(allPrompts[0], 'consent');
+    assert.strictEqual(built.appliedPrompt, 'consent');
+    assert.ok(built.deduplicatedParams.includes('prompt'));
+    assert.strictEqual(OAuthAuthorizationUrlGuard.auditAuthorizationUrl(built.url).valid, true);
+  });
+
+  await test('buildAuthorizationUrl preserves Entra select_account under auto policy while deduplicating prompt (resolves AADSTS9000411 & AADSTS90023)', () => {
+    const built = OAuthAuthorizationUrlGuard.buildAuthorizationUrl({
+      authorizationEndpoint: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?prompt=select_account&domain_hint=corp.example',
+      clientId: 'entra-client-1',
+      redirectUri: 'http://localhost:3000/cb',
+      codeChallenge: 'challenge_1',
+      scopes: ['User.Read', 'offline_access']
+    });
+
+    const allPrompts = built.url.searchParams.getAll('prompt');
+    assert.strictEqual(allPrompts.length, 1);
+    assert.strictEqual(allPrompts[0], 'select_account'); // Preserved for account picker!
+    assert.strictEqual(built.url.searchParams.get('domain_hint'), 'corp.example');
+    assert.strictEqual(OAuthAuthorizationUrlGuard.auditAuthorizationUrl(built.url).valid, true);
+  });
+
+  await test('buildAuthorizationUrl supports override_with_consent policy on Entra when explicit consent is needed', () => {
+    const built = OAuthAuthorizationUrlGuard.buildAuthorizationUrl({
+      authorizationEndpoint: 'https://login.microsoftonline.com/tenant-1/oauth2/v2.0/authorize?prompt=select_account',
+      clientId: 'entra-client-2',
+      redirectUri: 'http://localhost:3000/cb',
+      codeChallenge: 'challenge_2',
+      scopes: ['offline_access'],
+      promptPolicy: 'override_with_consent'
+    });
+
+    assert.deepStrictEqual(built.url.searchParams.getAll('prompt'), ['consent']);
+    assert.strictEqual(built.appliedPrompt, 'consent');
+  });
+
+  await test('buildAuthorizationUrl sanitizes space-concatenated prompt strings on Microsoft Entra preventing AADSTS90023', () => {
+    const built = OAuthAuthorizationUrlGuard.buildAuthorizationUrl({
+      authorizationEndpoint: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?prompt=select_account%20consent',
+      clientId: 'entra-client-3',
+      redirectUri: 'http://localhost:3000/cb',
+      codeChallenge: 'challenge_3',
+      scopes: ['offline_access']
+    });
+
+    const promptVal = built.url.searchParams.get('prompt') || '';
+    assert.strictEqual(promptVal.includes(' '), false);
+    assert.strictEqual(promptVal, 'select_account');
+    assert.strictEqual(OAuthAuthorizationUrlGuard.auditAuthorizationUrl(built.url).hasEntraMultiPromptRisk, false);
+  });
+
+  await test('buildAuthorizationUrl enforces RFC 6749 §3.1 single-occurrence across all singleton OAuth params and preserves custom query params', () => {
+    const built = OAuthAuthorizationUrlGuard.buildAuthorizationUrl({
+      authorizationEndpoint: 'https://idp.example.org/authorize?p=B2C_1_signupsignin&client_id=stale_id',
+      clientId: 'real_client_id',
+      redirectUri: 'https://app.example.org/oauth/cb',
+      codeChallenge: 'pkce_123',
+      state: 'csrf_token',
+      resource: 'https://mcp.example.org/api'
+    });
+
+    assert.deepStrictEqual(built.url.searchParams.getAll('client_id'), ['real_client_id']);
+    assert.strictEqual(built.url.searchParams.get('p'), 'B2C_1_signupsignin');
+    assert.strictEqual(built.url.searchParams.get('resource'), 'https://mcp.example.org/api');
+    assert.strictEqual(built.url.searchParams.get('code_challenge_method'), 'S256');
+  });
+
+  await test('buildAuthorizationUrl strips URI fragments (#) per RFC 6749 §3.1', () => {
+    const built = OAuthAuthorizationUrlGuard.buildAuthorizationUrl({
+      authorizationEndpoint: 'https://auth.example.com/authorize?foo=bar#forbidden-fragment',
+      clientId: 'client_frag',
+      redirectUri: 'http://127.0.0.1:8080/cb',
+      codeChallenge: 'ch_frag'
+    });
+
+    assert.strictEqual(built.url.hash, '');
+    assert.strictEqual(built.href.includes('#'), false);
+  });
+
+  await test('buildAuthorizationUrl rejects insecure non-loopback HTTP authorization endpoints', () => {
+    let caught: unknown = null;
+    try {
+      OAuthAuthorizationUrlGuard.buildAuthorizationUrl({
+        authorizationEndpoint: 'http://evil-idp.example.com/authorize',
+        clientId: 'c1',
+        redirectUri: 'http://127.0.0.1:8080/cb',
+        codeChallenge: 'ch1'
+      });
+    } catch (e) {
+      caught = e;
+    }
+
+    assert.ok(caught instanceof OAuthAuthorizationUrlError);
+    assert.strictEqual((caught as OAuthAuthorizationUrlError).code, 'ERR_INSECURE_OAUTH_ENDPOINT');
+  });
+
+  await test('auditAuthorizationUrl flags duplicate prompt params and Entra AADSTS90023 multi-prompt strings', () => {
+    const brokenBrexUrl = 'https://accounts-api.brex.com/oauth2/default/v1/authorize?prompt=consent&response_type=code&prompt=consent';
+    const brexAudit = OAuthAuthorizationUrlGuard.auditAuthorizationUrl(brokenBrexUrl);
+    assert.strictEqual(brexAudit.valid, false);
+    assert.deepStrictEqual(brexAudit.duplicateParams, ['prompt']);
+
+    const brokenEntraUrl = 'https://login.microsoftonline.com/common/authorize?prompt=select_account+consent&response_type=code';
+    const entraAudit = OAuthAuthorizationUrlGuard.auditAuthorizationUrl(brokenEntraUrl);
+    assert.strictEqual(entraAudit.valid, false);
+    assert.strictEqual(entraAudit.hasEntraMultiPromptRisk, true);
   });
 
   // Summary
