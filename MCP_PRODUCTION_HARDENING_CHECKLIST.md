@@ -163,7 +163,7 @@ Whether you are building MCP servers in TypeScript, Python, or Go for Claude Des
 
 ## Need Drop-In, Production-Ready Solutions?
 
-Every single vulnerability, edge case, and architectural invariant listed in this checklist is implemented and verified with **410 automated unit tests** in the **[MCP Production Kit](https://github.com/A7mdMe/mcp-production-kit)**:
+Every single vulnerability, edge case, and architectural invariant listed in this checklist is implemented and verified with **418 automated unit tests** in the **[MCP Production Kit](https://github.com/A7mdMe/mcp-production-kit)**:
 
 - **Free Open-Source Core**: Production-ready TypeScript starter kit with dual stdio/SSE transports, SSRF protection, clean stdio logging, and namespaced memory store.
 - **Commercial Pro Pack**: 33 drop-in modular TypeScript guards covering PostgreSQL/SQLite security, rate limiters, OAuth revocation, atomic symlinks, stream priming, and knowledge graph invariants.
@@ -202,3 +202,7 @@ Every single vulnerability, edge case, and architectural invariant listed in thi
   - *Risk:* Transient network blips or 5xx/429 errors from authorization servers cause standard MCP client `auth()` to fall through to `redirectToAuthorization()`, crashing headless agents with `UnauthorizedError` and discarding valid refresh tokens. Concurrent tool calls trigger duplicate refreshes that violate token rotation policies.
   - *Hardening:* Enforce error discrimination separating terminal rejections (`invalid_grant`) from transient blips, coalesce concurrent refreshes via single-flight deduplication, and retry with jittered exponential backoff and `Retry-After` handling without destroying stored credentials.
   - *Reference:* `oauth_resilient_refresh_guard.ts` (Pro Pack Module 45).
+- [x] **Item 16: Protocol Era Negotiation Neutrality & Notification Isolation (typescript-sdk #3236)**
+  - *Risk:* In modern MCP servers during version negotiation, receiving an un-enveloped notification (such as `notifications/cancelled` without `_meta`) causes the server to misclassify the client as legacy, permanently degrading the session to 2025-11-25. Subsequent modern calls fail with `Method not found` (-32601) or lose `resultType` envelopes.
+  - *Hardening:* Enforce notification era neutrality so notifications never alter negotiation state, gate protocol era pinning strictly on authoritative request frames, and preserve modern `resultType: "complete"` envelopes across all subsequent requests.
+  - *Reference:* `protocol_era_negotiation_guard.ts` (Pro Pack Module 46).
