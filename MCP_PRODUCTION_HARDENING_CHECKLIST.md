@@ -163,7 +163,7 @@ Whether you are building MCP servers in TypeScript, Python, or Go for Claude Des
 
 ## Need Drop-In, Production-Ready Solutions?
 
-Every single vulnerability, edge case, and architectural invariant listed in this checklist is implemented and verified with **418 automated unit tests** in the **[MCP Production Kit](https://github.com/A7mdMe/mcp-production-kit)**:
+Every single vulnerability, edge case, and architectural invariant listed in this checklist is implemented and verified with **432 automated unit tests** in the **[MCP Production Kit](https://github.com/A7mdMe/mcp-production-kit)**:
 
 - **Free Open-Source Core**: Production-ready TypeScript starter kit with dual stdio/SSE transports, SSRF protection, clean stdio logging, and namespaced memory store.
 - **Commercial Pro Pack**: 33 drop-in modular TypeScript guards covering PostgreSQL/SQLite security, rate limiters, OAuth revocation, atomic symlinks, stream priming, and knowledge graph invariants.
@@ -206,3 +206,7 @@ Every single vulnerability, edge case, and architectural invariant listed in thi
   - *Risk:* In modern MCP servers during version negotiation, receiving an un-enveloped notification (such as `notifications/cancelled` without `_meta`) causes the server to misclassify the client as legacy, permanently degrading the session to 2025-11-25. Subsequent modern calls fail with `Method not found` (-32601) or lose `resultType` envelopes.
   - *Hardening:* Enforce notification era neutrality so notifications never alter negotiation state, gate protocol era pinning strictly on authoritative request frames, and preserve modern `resultType: "complete"` envelopes across all subsequent requests.
   - *Reference:* `protocol_era_negotiation_guard.ts` (Pro Pack Module 46).
+- [x] **Item 17: OAuth Authorization URL & RFC 6749 §3.1 Parameter Deduplication (typescript-sdk #3274)**
+  - *Risk:* Appending `prompt=consent` on `offline_access` when an authorization server's advertised `authorization_endpoint` already includes `?prompt=...` (e.g. Okta/Brex or Microsoft Entra ID) sends duplicate parameters, failing authentication with `Duplicated parameters: [prompt]` or `AADSTS9000411`.
+  - *Hardening:* Enforce RFC 6749 §3.1 single-occurrence across all core OAuth query parameters, preserve existing endpoint query strings while deduplicating conflicts via IdP-aware policies (`auto` preserves Entra `select_account`), sanitize multi-prompt Entra values (`AADSTS90023`), and reject insecure non-loopback HTTP endpoints.
+  - *Reference:* `oauth_authorization_url_guard.ts` (Pro Pack Module 47).
