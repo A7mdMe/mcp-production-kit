@@ -1,10 +1,10 @@
 # MCP Production Kit
 
 > **The enterprise-ready, type-safe TypeScript starter kit for building Model Context Protocol (MCP) servers.**  
-> Built for Claude Desktop, Cursor, Antigravity, and autonomous AI agent architectures.
+> Built for Claude Desktop, Cursor, and autonomous AI agent architectures.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0%2B-blue.svg)](https://www.typescriptlang.org/)
-[![MCP Spec](https://img.shields.io/badge/MCP%20Spec-2024--11--05-green.svg)](https://modelcontextprotocol.io/)
+[![MCP](https://img.shields.io/badge/MCP-2024--11--05%20to%202025--11--25-green.svg)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![A7mdMe/mcp-production-kit MCP server](https://glama.ai/mcp/servers/A7mdMe/mcp-production-kit/badges/score.svg)](https://glama.ai/mcp/servers/A7mdMe/mcp-production-kit)
 [![MCP Production Hardened](https://img.shields.io/badge/MCP-Production_Hardened-2ea44f?logo=github)](https://github.com/A7mdMe/mcp-production-kit)
@@ -13,22 +13,22 @@
 
 
 > 🛡️ **Looking for production security best practices?**  
-> Check out the **[Production MCP Server Hardening & Security Checklist](MCP_PRODUCTION_HARDENING_CHECKLIST.md)** covering 47 architectural vulnerabilities, protocol edge cases, and reliability failure modes discovered in production MCP deployments.
+> Check out the **[Production MCP Server Hardening & Security Checklist](MCP_PRODUCTION_HARDENING_CHECKLIST.md)** covering common vulnerabilities, protocol edge cases, and reliability failure modes in MCP servers.
 
 ## Free Core vs. Pro Pack Comparison
 
 | Capability | Free Open-Source Core | Commercial Pro Pack ($19) |
 | :--- | :---: | :---: |
-| **MCP Spec Compliance** | Full (v2024-11-05 JSON-RPC 2.0) | Full (v2024-11-05 JSON-RPC 2.0) |
+| **MCP Protocol Versions** | 2024-11-05 to 2025-11-25 (official SDK) | Same; the Worker template covers the same range |
 | **Local Stdio Transport** | Included (Claude / Cursor) | Included |
-| **HTTP / SSE Streaming Transport** | Included (`npm run start:sse`) | Included |
+| **HTTP + SSE Transport** (the older remote transport) | Included (`npm run start:sse`) | Included |
 | **Diagnostic Tool** | `get_system_metrics` (OS/Memory/Load) | Included |
-| **Security Tool** | `secure_http_fetch` (SSRF Guard) | Included |
+| **Security Tool** | `secure_http_fetch` (SSRF guard: DNS, redirects, IPv4 and IPv6) | Included |
 | **State Store Tool** | `agent_memory_store` (Namespaced KV + TTL) | Included |
 | **Logging Pipeline** | Zero-leak stderr streaming | Zero-leak stderr streaming |
 | **Glama Registry Listing** | Listed on Glama Registry | Listed on Glama Registry |
-| **Edge Serverless Deployment** | - | **Cloudflare Workers template (global edge network)** |
-| **Database Connector** | - | **PostgreSQL / Supabase with token & keyword mutation guards** |
+| **Edge Serverless Deployment** | - | **Cloudflare Workers template (stateless Streamable HTTP)** |
+| **Database Connector** | - | **PostgreSQL / Supabase and SQLite, read-only, with row and time limits** |
 | **Container Support** | Standard Dockerfile | **Production Docker Compose (Fly.io / Railway / AWS)** |
 | **JSON-RPC Dispatching** | Standard Dispatcher | **O(1) Fast-Path Classifier bypassing union walks** |
 | **64-Bit Integer Codec** | IEEE 754 Number | **Lossless BigInt & Raw JSON Token Reviver** |
@@ -65,7 +65,7 @@
 | **Stream Resumption Guard** | - | **Fail-fast on premature close (#3210); -32022/-32021 checks (#3179, #3202)** |
 | **OAuth Issuer Guard** | - | **Template-aware Entra ID matching, WHATWG percent-decoding & IdP security** |
 | **HTTP Body Normalizer** | - | **Bypasses JSON parsing on bodyless requests, fixes 400 Invalid JSON** |
-| **Commercial Distribution** | Free under MIT License | **Commercial License + Instant ZIP Download** |
+| **Commercial Distribution** | Free under MIT License | **Commercial License + ZIP Download, tests included** |
 
 ---
 
@@ -76,7 +76,7 @@ Most open-source MCP examples are proof-of-concepts: they demonstrate a toy tool
 **MCP Production Kit** solves the core engineering hurdles out of the box:
 * **Dual Transport Architecture:** Run locally on `stdio` (for Claude Desktop / Cursor) or remotely over `HTTP / Server-Sent Events (SSE)` using a single codebase.
 * **Zero-Leak Logging:** In `stdio` mode, `stdout` is strictly reserved for JSON-RPC protocol framing. Diagnostics are piped to `stderr` with automated secret redacting to prevent pipe corruption.
-* **Hardened Security & SSRF Defense:** The built-in HTTP fetch tool blocks loopback addresses, private IPv4/IPv6 ranges, and cloud metadata endpoints (`169.254.169.254`).
+* **Hardened Security & SSRF Defense:** The built-in HTTP fetch tool blocks loopback addresses, private IPv4/IPv6 ranges, and cloud metadata endpoints (`169.254.169.254`). It checks the addresses a name resolves to, connects only to those addresses, and checks every redirect again.
 * **In-Memory Agent Persistence:** Includes an isolated, namespaced key-value state store with configurable TTL for multi-step agent reasoning.
 * **Production Observability:** Built-in OS telemetry, memory metrics, and `/health` monitoring endpoint.
 
@@ -169,10 +169,12 @@ npm run start:sse
 # SSE Stream: http://localhost:3000/sse
 ```
 
+The server listens on all network interfaces. Set `AUTH_TOKEN` to require `Authorization: Bearer <token>` before you expose it beyond your own machine.
+
 ### 6. Run via Docker
 ```bash
 docker build -t mcp-production-kit .
-docker run -p 3000:3000 -e TRANSPORT=sse mcp-production-kit
+docker run -p 3000:3000 -e AUTH_TOKEN=choose-a-long-random-value mcp-production-kit --transport=sse
 ```
 
 ---
@@ -182,14 +184,14 @@ docker run -p 3000:3000 -e TRANSPORT=sse mcp-production-kit
 | Tool Name | Description | Security Controls |
 |---|---|---|
 | `get_system_metrics` | Real-time OS, CPU load, and heap memory breakdown. | Read-only introspection. |
-| `secure_http_fetch` | Safe web scraping and API interaction. | Blocks private IPs, AWS metadata, caps payload at 512 KB, 10s timeout. |
+| `secure_http_fetch` | Safe web scraping and API interaction. | Blocks private IPs, AWS metadata, caps payload at 512 KB, 10s limit for the whole request. |
 | `agent_memory_store` | Multi-turn state management (`set`, `get`, `list`, `delete`). | Isolated namespaces and automatic TTL expiration. |
 
 ---
 
 ## Commercial Pro Pack ($19 One-Time)
 
-For production cloud deployments, multi-agent frameworks, and enterprise teams, the **Pro Pack** provides drop-in, battle-tested extensions with 354 dedicated automated unit tests (362 total across the project):
+For production cloud deployments, multi-agent frameworks, and enterprise teams, the **Pro Pack** provides drop-in TypeScript modules. The ZIP contains the source and its automated tests (`npm test`):
 
 * **Monorepo Workspace Manifest Reconciler & Migration Guard:** Eliminates broken builds and half-migrated split-brain configurations during MCP v1-to-v2 migrations in monorepos (pnpm, npm/yarn workspaces, Lerna) (resolving typescript-sdk #3230). Automatically discovers all workspace member packages, bi-directionally maps rewritten TypeScript source files to their enclosing `package.json`, performs atomic dependency swaps (`@modelcontextprotocol/sdk` to `@modelcontextprotocol/client` and `@modelcontextprotocol/server`), preserves formatting and indentation, and audits trees for version skew.
 * **Stdio Connection Lifecycle Sentinel & Transport Isolation Guard:** Eliminates `Connection closed` race conditions when retrying `client.connect()` on the same Client instance after failed handshakes or with stubborn child processes (resolving typescript-sdk #3194, #3198). Uses `Object.defineProperty` property descriptor traps to prevent the SDK from overwriting lifecycle guards, actively disarms event listeners on dying subprocesses to neutralize late SIGTERM/SIGKILL exit signals, and enforces monotonic generation barriers.
@@ -226,14 +228,14 @@ For production cloud deployments, multi-agent frameworks, and enterprise teams, 
 * **RFC 6750 Bearer Authentication & Tool RBAC Guard:** Constant-time token verification (`crypto.timingSafeEqual`) and granular per-tool required scopes with standard JSON-RPC `-32003` (Forbidden) enforcement.
 * **Request Cancellation & Deadline Timeout Manager:** `notifications/cancelled` support, downstream `AbortSignal` I/O propagation, and standardized JSON-RPC `-32800` (Cancelled) and `-32000` (Timeout) responses.
 * **Token Bucket Rate Limiter & Cost Control:** In-memory token bucket + atomic PostgreSQL continuous-refill CTE query preventing runaway LLM retry loops, emitting JSON-RPC `-32029` with retry hints.
-* **Hardened SQLite Read-Only Guardrails:** Connection URI `?mode=ro` enforcement, statement sanitization, blocking of vector operations (`ATTACH`, `DETACH`, `PRAGMA`, `VACUUM`), and `sqlite_master` schema introspection.
-* **PostgreSQL / Supabase Safe Connector:** Read-only parameterized query tool with comment-stripping and 16 mutation keyword defenses.
-* **Cloudflare Workers & Docker Compose:** Serverless edge hosting with streaming SSE, plus unprivileged non-root container deployment.
+* **SQLite Read-Only Guardrails:** Read-only connection and statement checks, a row limit, blocking of risky statements (`ATTACH`, `DETACH`, `PRAGMA`, `VACUUM`), and `sqlite_master` schema introspection.
+* **PostgreSQL / Supabase Read-Only Connector:** Runs one parameterized `SELECT` in a `READ ONLY` transaction through a cursor, with a row limit and a statement timeout. A PostgreSQL-aware check rejects stacked statements and mutation keywords first. Use it with a database role that only has `SELECT`.
+* **Cloudflare Workers & Docker Compose:** A stateless Streamable HTTP Worker with two example tools (edge health and DNS lookup), plus unprivileged non-root container deployment.
 
 **[Get Pro Pack ($19.00 USD) — Instant Checkout on Whop](https://whop.com/checkout/plan_eiKHeRpooY3yc)**  
-*(Delivery: Instant download of `mcp-pro-pack-v3.16.0.zip` via Whop Files and customer billing portal upon completion).*
+*(Delivery: Download of the current Pro Pack ZIP via Whop Files and customer billing portal upon completion).*
 
 ---
 
 ## License
-MIT © 2026 Antigravity Autonomous Lab
+MIT © 2026 Ahmed

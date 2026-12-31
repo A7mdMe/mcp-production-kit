@@ -8,12 +8,12 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import path from 'path';
+import { fileURLToPath } from 'url';
 
 async function runDemo() {
   console.log('=== Connecting to MCP Production Kit Server ===');
 
-  const serverPath = path.resolve(__dirname, '../dist/index.js');
+  const serverPath = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
   const transport = new StdioClientTransport({
     command: 'node',
@@ -51,7 +51,7 @@ async function runDemo() {
       action: 'set',
       key: 'workflow_state',
       value: JSON.stringify({ phase: 'data_processing', step: 2 }),
-      ttl_seconds: 3600
+      ttlSeconds: 3600
     }
   });
   console.log('Memory Set Result:', JSON.stringify(memSet, null, 2));

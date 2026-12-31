@@ -3,6 +3,7 @@
  *
  * End-to-End Walkthrough: Protecting Autonomous Agents from Indirect Prompt Injections
  * Demonstrates the security value of the MCP Production Kit Pro Pack pattern.
+ * Requires the Pro Pack, unpacked into ./pro_pack.
  *
  * Scenario:
  * An AI agent scrapes untrusted content (e.g. from the web or user tickets) and passes
@@ -10,7 +11,7 @@
  * against the Pro Pack's read-only token-sanitizing connector.
  */
 
-import { validateReadOnlyQuery, sanitizeSqlForInspection } from '../pro_pack/postgres_connector.ts';
+import { validateReadOnlyQuery } from '../pro_pack/postgres_connector.ts';
 
 // Simulated database logger
 function logStep(title: string, detail: string) {
@@ -39,11 +40,11 @@ logStep(
 logStep(
   'Scenario 3: Pro Pack Guardrail Defense',
   'The Pro Pack inspects the query before execution:\n' +
-  '1. Strips SQL comments (-- and /* */)\n' +
-  '2. Normalizes string literals to avoid false positives\n' +
+  '1. Ignores SQL comments (-- and /* */)\n' +
+  '2. Ignores string literals and quoted names to avoid false positives\n' +
   '3. Rejects multiple statements (semicolon splitting)\n' +
   '4. Validates query starts with SELECT or WITH\n' +
-  '5. Checks against 16 mutation keywords (DROP, DELETE, TRUNCATE, etc.)'
+  '5. Checks against mutation keywords (DROP, DELETE, TRUNCATE, etc.)'
 );
 
 const validation = validateReadOnlyQuery(injectedQuery);
@@ -80,9 +81,8 @@ const evasionTests = [
 for (const test of evasionTests) {
   const result = validateReadOnlyQuery(test.sql);
   if (result.safe) {
-    const clean = sanitizeSqlForInspection(test.sql);
     console.log(`\x1b[32m[ALLOWED]\x1b[0m ${test.name}`);
-    console.log(`  Clean SQL: "${clean.slice(0, 60)}..."`);
+    console.log(`  Query to run: "${result.sql.slice(0, 60)}..."`);
   } else {
     console.log(`\x1b[33m[INTERCEPTED]\x1b[0m ${test.name}`);
     console.log(`  Reason: ${result.reason}`);
@@ -99,7 +99,7 @@ logStep(
 | Multi-statement Blocking           | Manual regex / parser    | Built-in & tested            |
 | Comment Stripping (//, /* */, --)  | Often omitted            | Built-in & tested            |
 | String Literal Masking             | Fragile custom code      | Built-in & tested            |
-| Cloudflare Workers SSE Edge Setup  | 4-6 hours setup/debug    | Pre-configured & ready       |
+| Cloudflare Workers Edge Setup      | 4-6 hours setup/debug    | Pre-configured & ready       |
 | Production Dockerfile (non-root)   | 2-3 hours config/test    | Ready-to-deploy              |
 | Engineering Time Invested          | ~10-15 hours ($500-$1500)| Instant download ($19 USD)   |
 | Recommended Database Architecture  | Single root user         | Least-privilege GRANT SELECT |

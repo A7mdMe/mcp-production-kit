@@ -51,12 +51,10 @@ async function main() {
   process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
   process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
-  const server = createProductionServer(config, logger);
-
   if (transportMode === 'sse' || transportMode === 'http') {
-    runHttpSseTransport(server, config, logger);
+    runHttpSseTransport(() => createProductionServer(config, logger), config, logger);
   } else if (transportMode === 'stdio') {
-    await runStdioTransport(server, logger);
+    await runStdioTransport(createProductionServer(config, logger), logger);
   } else {
     logger.error(`Unknown transport mode: ${transportMode}. Use 'stdio' or 'sse'.`);
     process.exit(1);

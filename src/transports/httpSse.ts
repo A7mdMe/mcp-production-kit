@@ -4,10 +4,26 @@ import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { ServerConfig } from '../config.js';
 import { Logger } from '../logger.js';
 
-export function runHttpSseTransport(server: McpServer, config: ServerConfig, logger: Logger) {
+/**
+ * An McpServer can only be connected to one transport, so every SSE session gets its own.
+ */
+export function runHttpSseTransport(createServer: () => McpServer, config: ServerConfig, logger: Logger) {
   const transports: Map<string, SSEServerTransport> = new Map();
 
-  const httpServer = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
+  const httpServer = http.createServer((req, res) => {
+    // A rejected handler must fail its own request, never the process.
+    handleRequest(req, res).catch(err => {
+      logger.error('Request handler failed', { error: err instanceof Error ? err.message : String(err) });
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Internal server error' }));
+      } else {
+        res.destroy();
+      }
+    });
+  });
+
+  async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     // Enable CORS for web-based agent frontends
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -19,7 +35,15 @@ export function runHttpSseTransport(server: McpServer, config: ServerConfig, log
       return;
     }
 
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    // The Host header is untrusted and not needed here; request targets such as '//' do not parse.
+    let url: URL;
+    try {
+      url = new URL(req.url || '/', 'http://localhost');
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Bad Request: Invalid request target' }));
+      return;
+    }
 
     // Optional Bearer Token Authentication
     if (config.AUTH_TOKEN && url.pathname !== '/health') {
@@ -58,7 +82,7 @@ export function runHttpSseTransport(server: McpServer, config: ServerConfig, log
         transports.delete(sessionId);
       };
 
-      await server.connect(transport);
+      await createServer().connect(transport);
       return;
     }
 
@@ -79,7 +103,7 @@ export function runHttpSseTransport(server: McpServer, config: ServerConfig, log
     // 404 Fallback
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Endpoint not found' }));
-  });
+  }
 
   httpServer.listen(config.PORT, () => {
     logger.info(`MCP HTTP/SSE Server listening on http://localhost:${config.PORT}`);

@@ -3,6 +3,8 @@
  * 
  * Demonstrates the exact operational difference between basic DIY MCP servers
  * and the production-hardened patterns in MCP Production Kit Pro Pack.
+ *
+ * Requires the Pro Pack, unpacked into ./pro_pack.
  */
 
 import { validateReadOnlyQuery, SCHEMA_INTROSPECTION_SQL } from '../pro_pack/postgres_connector.ts';
@@ -28,7 +30,7 @@ async function runDatabaseAgentWalkthrough() {
   const safeResult = validateReadOnlyQuery(safeQuery);
   console.log('Query: Safe analytical SELECT with aggregation');
   console.log(`Validation result: safe=${safeResult.safe}`);
-  console.log(`Clean SQL ready for parameterized execution with [$1]:\n${safeResult.sanitizedSql}\n`);
+  console.log(`Query to run with [$1], unchanged:\n${safeResult.sql}\n`);
 
   console.log('=== Step 3: Handling False-Positive String Literals ===');
   // Naive regex filters fail on queries containing words like 'DELETED' or 'UPDATE' inside text
@@ -66,7 +68,7 @@ async function runDatabaseAgentWalkthrough() {
 
   console.log('=== Summary: Value Comparison ===');
   console.log('1. DIY/Toy MCP: Passes raw SQL to database. A single prompt injection drops tables.');
-  console.log('2. Pro Pack Pattern: Multi-statement blocking + comment stripping + token validation + string normalization.');
+  console.log('2. Pro Pack Pattern: Multi-statement blocking + keyword checks that ignore literals and comments + READ ONLY transaction.');
 }
 
 runDatabaseAgentWalkthrough().catch(console.error);

@@ -1,6 +1,6 @@
 # Production MCP Server Hardening & Security Checklist
 
-> **A comprehensive reference checklist of 33 architectural vulnerabilities, protocol edge cases, and reliability failure modes discovered in production Model Context Protocol (MCP) servers—and how to fix them.**
+> **A reference checklist of architectural vulnerabilities, protocol edge cases, and reliability failure modes discovered in production Model Context Protocol (MCP) servers—and how to fix them.**
 
 Whether you are building MCP servers in TypeScript, Python, or Go for Claude Desktop, Cursor, Cline, or enterprise autonomous multi-agent pipelines, this checklist covers the critical vulnerabilities and edge cases you must guard against before going to production.
 
@@ -163,10 +163,10 @@ Whether you are building MCP servers in TypeScript, Python, or Go for Claude Des
 
 ## Need Drop-In, Production-Ready Solutions?
 
-Every single vulnerability, edge case, and architectural invariant listed in this checklist is implemented and verified with **432 automated unit tests** in the **[MCP Production Kit](https://github.com/A7mdMe/mcp-production-kit)**:
+The MCP Production Kit covers many of the items above:
 
 - **Free Open-Source Core**: Production-ready TypeScript starter kit with dual stdio/SSE transports, SSRF protection, clean stdio logging, and namespaced memory store.
-- **Commercial Pro Pack**: 33 drop-in modular TypeScript guards covering PostgreSQL/SQLite security, rate limiters, OAuth revocation, atomic symlinks, stream priming, and knowledge graph invariants.
+- **Commercial Pro Pack**: more than 40 drop-in TypeScript modules covering PostgreSQL/SQLite security, rate limiters, OAuth revocation, atomic symlinks, stream priming, and knowledge graph invariants.
 
 🔗 **Explore the open-source repository:** [github.com/A7mdMe/mcp-production-kit](https://github.com/A7mdMe/mcp-production-kit)  
 🛒 **Get the Pro Pack ($19):** [whop.com/checkout/plan_eiKHeRpooY3yc](https://whop.com/checkout/plan_eiKHeRpooY3yc)

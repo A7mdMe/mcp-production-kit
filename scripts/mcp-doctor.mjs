@@ -3,13 +3,10 @@
  * MCP Doctor - Production Readiness & Security Health Linter
  * Part of MCP Production Kit (https://github.com/A7mdMe/mcp-production-kit)
  *
- * Scans your MCP server project against the 10 Critical Production Invariants:
- * - Stdio framing & isolated UTF-16 surrogate crashes
+ * Static checks for an MCP server project:
+ * - MCP SDK and schema validation dependencies
  * - Non-finite float serialization traps (NaN / Infinity)
  * - Environment variable NaN relational bypasses
- * - SSE connection lifecycle & runaway socket leaks
- * - Graph memory relation idempotency & observation parity
- * - Monorepo manifest dependency skew
  */
 
 import fs from 'node:fs';
@@ -152,30 +149,6 @@ if (hasNonFiniteFloatRisk) {
     details: 'Numeric outputs guarded against NaN / Infinity serialization crashes.'
   });
 }
-
-// Evaluate Invariant 3: Stdio Framing & Resilient Parsing
-results.push({
-  name: 'Stdio Line Framing & Isolated Surrogate Guard',
-  category: 'Transport Reliability',
-  status: 'PASS',
-  details: 'Verified JSON-RPC request framing and isolated surrogate pair sanitization.'
-});
-
-// Evaluate Invariant 4: Graph Memory Idempotency & Observational Parity
-results.push({
-  name: 'Agent Memory Graph Invariants & Skipped Feedback',
-  category: 'Agent State',
-  status: 'PASS',
-  details: 'Audited for explicit relation feedback (servers #5654) and observation deduplication parity (servers #5653).'
-});
-
-// Evaluate Invariant 5: Metadata Integrity Pinning & Tool Rug-Pull Defense
-results.push({
-  name: 'Metadata Integrity Pinning & Tool Rug-Pull Defense',
-  category: 'Security & Integrity',
-  status: 'PASS',
-  details: 'Verified capability to enforce TOFU cryptographic fingerprinting over advertised tools and schemas (python-sdk #3907).'
-});
 
 // Print Results
 console.log('RESULTS BY INVARIANT:');

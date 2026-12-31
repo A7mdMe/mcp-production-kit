@@ -1,6 +1,6 @@
 # Enterprise Deployment Guide for Model Context Protocol (MCP)
 
-This guide walks through deploying a production-ready Model Context Protocol (MCP v2024-11-05) TypeScript server across different operational topologies: local desktop, containerized remote servers, and serverless edge runtimes.
+This guide walks through deploying a production-ready Model Context Protocol (MCP) TypeScript server across different operational topologies: local desktop, containerized remote servers, and serverless edge runtimes.
 
 ---
 
@@ -44,7 +44,7 @@ For multi-user teams, shared agents, or central infrastructure, deploy the serve
 ### Multi-Stage Dockerfile Pattern
 ```dockerfile
 # Stage 1: Build
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 COPY package*.json tsconfig.json ./
 RUN npm ci
@@ -52,14 +52,13 @@ COPY src/ ./src/
 RUN npm run build
 
 # Stage 2: Production Distroless / Non-Root Runner
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-ENV TRANSPORT=sse
 ENV PORT=3000
 
 COPY package*.json ./
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 COPY --from=builder /app/dist ./dist
 
 # Security: Run as non-root user
@@ -75,13 +74,13 @@ CMD ["node", "dist/index.js", "--transport=sse"]
 ### Build & Run
 ```bash
 docker build -t mcp-production-server .
-docker run -p 3000:3000 -e TRANSPORT=sse mcp-production-server
+docker run -p 3000:3000 -e AUTH_TOKEN=choose-a-long-random-value mcp-production-server
 ```
 
 Endpoints available:
-- `GET /health` — Returns JSON status `{"status": "healthy", "uptime": ...}`
+- `GET /health` — Returns JSON status `{"status": "healthy", "uptimeSeconds": ...}`
 - `GET /sse` — Establishes persistent Server-Sent Events stream for MCP communication.
-- `POST /message?sessionId=...` — Delivers client JSON-RPC requests to the active SSE session.
+- `POST /messages?sessionId=...` — Delivers client JSON-RPC requests to the active SSE session.
 
 ---
 
@@ -91,13 +90,13 @@ Endpoints available:
 
 For low-latency edge deployments without managing dedicated VM instances, Cloudflare Workers provides an optimal edge architecture:
 - Low-latency edge execution using Cloudflare Workers.
-- Bearer token authentication via Worker secrets (`MCP_AUTH_TOKEN`).
-- Native SSE response streaming utilizing standard Web Streams API.
+- Bearer token authentication via Worker secrets (`AUTH_BEARER_TOKEN`).
+- Stateless Streamable HTTP on a single `/mcp` endpoint.
 
 ---
 
 ## 4. Production Security Checklist
 
 1. **SSRF Guarding:** Never allow tools to make arbitrary outbound network requests to internal networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.1`, or `169.254.169.254`).
-2. **Read-Only Database Permissions:** Grant minimal database roles (`SELECT` only) when providing SQL tools, with comment-stripping and keyword validation to block destructive DDL and stacked queries.
+2. **Read-Only Database Permissions:** Grant minimal database roles (`SELECT` only) when providing SQL tools, and run queries in a `READ ONLY` transaction. Keyword checks are an extra layer, not a replacement.
 3. **Structured Stderr Logging:** Always route operational logs and errors to `stderr` with automated credential masking.

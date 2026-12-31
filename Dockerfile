@@ -17,7 +17,7 @@ ENV NODE_ENV=production
 RUN apk add --no-cache tini
 
 COPY package*.json ./
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 COPY --from=builder /app/dist ./dist
 
 # Run as non-root user for security
